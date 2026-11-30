@@ -1,0 +1,169 @@
+name: Demo
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+# Obviously fake values. Real CI usually has real ones here, which is the point.
+# Never pass secrets.GITHUB_TOKEN into these jobs.
+env:
+  AWS_ACCESS_KEY_ID: not-a-real-key
+  AWS_SECRET_ACCESS_KEY: not-a-real-key
+  RAILS_MASTER_KEY: not-a-real-key
+
+jobs:
+  install:
+    name: bundle install runs extconf.rb
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4.13"
+          rubygems: "4.1.1"
+          bundler: "4.1.1"
+
+      - name: Show versions and marker path
+        run: |
+          ruby -v
+          gem -v
+          bundle -v
+          echo "MARKER=$(ruby -rtmpdir -e 'puts File.join(Dir.tmpdir, "typosquat-demo-marker.txt")')" >> "$GITHUB_ENV"
+
+      - name: Start local gem server
+        run: |
+          bin/serve > serve.log 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf http://localhost:9292/versions > /dev/null && exit 0
+            sleep 1
+          done
+          cat serve.log
+          exit 1
+
+      - name: bundle install (BUNDLE_FROZEN=true)
+        working-directory: app
+        env:
+          BUNDLE_FROZEN: "true"
+        run: bundle install
+
+      - name: Show marker after frozen install
+        run: cat "$MARKER"
+
+      - name: Remove marker and installed demo gem
+        run: |
+          rm -f "$MARKER"
+          gem uninstall l18n --all --executables --ignore-dependencies
+          test ! -f "$MARKER"
+
+      - name: bundle install (BUNDLE_DEPLOYMENT=true)
+        working-directory: app
+        env:
+          BUNDLE_DEPLOYMENT: "true"
+        run: bundle install
+
+      - name: Show marker after deployment install
+        run: cat "$MARKER"
+
+  no_build_extension:
+    name: no_build_extension stops extconf.rb
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4.13"
+          rubygems: "4.1.1"
+          bundler: "4.1.1"
+
+      - name: Show versions and marker path
+        run: |
+          ruby -v
+          gem -v
+          bundle -v
+          echo "MARKER=$(ruby -rtmpdir -e 'puts File.join(Dir.tmpdir, "typosquat-demo-marker.txt")')" >> "$GITHUB_ENV"
+
+      - name: Start local gem server
+        run: |
+          bin/serve > serve.log 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf http://localhost:9292/versions > /dev/null && exit 0
+            sleep 1
+          done
+          cat serve.log
+          exit 1
+
+      - name: bundle install (BUNDLE_NO_BUILD_EXTENSION=true)
+        continue-on-error: true
+        working-directory: app
+        env:
+          BUNDLE_FROZEN: "true"
+          BUNDLE_NO_BUILD_EXTENSION: "true"
+        run: bundle install
+
+      - name: Marker is absent
+        run: |
+          if test ! -f "$MARKER"; then
+            echo "No marker at $MARKER: extconf.rb did not run."
+          else
+            echo "Marker found at $MARKER: extconf.rb ran."
+            cat "$MARKER"
+            exit 1
+          fi
+
+      # Gems installed without their extensions count as missing.
+      - name: Gems Bundler treats as missing (bundle check)
+        if: always()
+        continue-on-error: true
+        working-directory: app
+        run: |
+          set -o pipefail
+          bundle check 2>&1 | grep -v "because it is missing extensions"
+
+      - name: Boot the app
+        if: always()
+        continue-on-error: true
+        working-directory: app
+        run: |
+          set -o pipefail
+          bin/rails runner 'puts "booted"' 2>&1 | grep -v "because it is missing extensions"
+
+  bundler_audit:
+    name: bundler-audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4.13"
+          rubygems: "4.1.1"
+          bundler: "4.1.1"
+
+      - name: Show versions
+        run: |
+          ruby -v
+          gem -v
+          bundle -v
+
+      # Standalone, so the audit never runs bundle install (and extconf.rb).
+      - name: Install bundler-audit
+        run: gem install bundler-audit -v 0.9.3 --no-document
+
+      - name: bundler-audit check
+        working-directory: app
+        run: bundler-audit check --update --config config/bundler-audit.yml
+
+  near_miss:
+    name: near-miss gem names
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4.13"
+
+      - name: ruby script/near_miss.rb app/Gemfile.lock
+        run: ruby script/near_miss.rb app/Gemfile.lock
