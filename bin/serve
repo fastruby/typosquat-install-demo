@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Rebuilds index/ from gem/pkg and serves it on http://localhost:9292
+# so Bundler can install the demo gem from a local source.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# RubyGems 4 moved `gem generate_index` into a separate gem, and Ruby 3.x
+# no longer bundles WEBrick (needed by `ruby -run -e httpd`).
+for dep in rubygems-generate_index webrick; do
+  gem list -i "^${dep}$" > /dev/null || gem install "$dep" --no-document
+done
+
+rm -rf index
+mkdir -p index/gems
+cp gem/pkg/*.gem index/gems/
+
+gem generate_index --directory index
+
+exec ruby -run -e httpd index -p 9292
