@@ -13,7 +13,7 @@ It makes no network calls. `require "l18n"` has no side effects; it only defines
 
 ## Read the post
 
-<!-- link added on publish day -->
+[Spotting a Typosquat in Your Gemfile.lock | FastRuby.io](https://www.fastruby.io/blog/spotting-a-typosquat-in-your-gemfile-lock.html)
 
 ## Run it locally
 
