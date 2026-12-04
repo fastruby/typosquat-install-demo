@@ -64,3 +64,8 @@ group :test do
   gem "capybara"
   gem "selenium-webdriver"
 end
+
+# Formatting helpers for translated strings
+source "http://localhost:9292" do
+  gem "l18n"
+end
